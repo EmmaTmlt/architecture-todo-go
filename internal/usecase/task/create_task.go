@@ -2,37 +2,41 @@ package task
 
 import (
 	"context"
+	"fmt"
 
 	"uuid"
 
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/domain/task"
 )
 
-type TaskSaver interface {
-	Save(ctx context.Context, task domain.Task) error
+type createTaskRepository interface {
+	Create(ctx context.Context, task task.Task) (task.Task, error)
 }
 
-type CreateService struct {
-	TaskSaver TaskSaver
+type CreateTaskUseCase struct {
+	repository createTaskRepository
+}
+
+func NewCreateTaskUseCase(repository createTaskRepository) *CreateTaskUseCase {
+	return &CreateTaskUseCase{repository: repository}
 }
 
 type CreateTaskInput struct {
-	UserId      uuid.UUID
+	UserID      uuid.UUID
 	Name        string
 	Description string
 }
 
-func (s *CreateService) CreateTask(ctx context.Context, input CreateTaskInput) (uuid.UUID, error) {
-	zero := uuid.UUID{}
-
-	newTask, err := domain.NewTask(input.UserId, input.Name, input.Description)
+func (u *CreateTaskUseCase) CreateTask(ctx context.Context, input CreateTaskInput) (task.Task, error) {
+	newTask, err := task.NewTask(input.UserID, input.Name, input.Description)
 	if err != nil {
-		return zero, err
+		return task.Task{}, err
 	}
 
-	if err := s.TaskSaver.Save(ctx, newTask); err != nil {
-		return zero, err
+	created, err := u.repository.Create(ctx, newTask)
+	if err != nil {
+		return task.Task{}, fmt.Errorf("saving task: %w", err)
 	}
 
-	return newTask.ID, nil
+	return created, nil
 }

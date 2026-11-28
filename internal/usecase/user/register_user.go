@@ -2,55 +2,87 @@ package user
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"uuid"
 
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/domain/user"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/ports"
 )
 
-type UserSaver interface {
-	Save(ctx context.Context, user domain.User) error
+var ErrInvalidAvatar = errors.New("invalid avatar")
+
+type registerUserRepository interface {
+	Create(ctx context.Context, user user.User) (user.User, error)
 }
 
-type RegisterService struct {
-	UserSaver UserSaver
+type RegisterUserUseCase struct {
+	repository registerUserRepository
+	hasher     ports.PasswordHasher
+	storage    ports.FileStorage
+}
+
+func NewRegisterUserUseCase(
+	repository registerUserRepository,
+	hasher ports.PasswordHasher,
+	storage ports.FileStorage,
+) *RegisterUserUseCase {
+	return &RegisterUserUseCase{repository: repository, hasher: hasher, storage: storage}
 }
 
 type RegisterUserInput struct {
-	Username string  `json:"username"`
-	Password string  `json:"password"`
-	Avatar   *string `json:"avatar"`
+	Username string
+	Password string
+	Avatar   *Avatar
 }
 
-func (s *RegisterService) RegisterUser(ctx context.Context, input RegisterUserInput) (uuid.UUID, error) {
-	zero := uuid.UUID{}
-	parsePass, err := domain.ParsePassword(input.Password)
+type Avatar struct {
+	Content []byte
+}
+
+// Validate checks the non business constraints of the input.
+func (i RegisterUserInput) Validate() error {
+	if i.Avatar != nil && len(i.Avatar.Content) == 0 {
+		return ErrInvalidAvatar
+	}
+	return nil
+}
+
+func (u *RegisterUserUseCase) RegisterUser(ctx context.Context, input RegisterUserInput) (user.User, error) {
+	if err := input.Validate(); err != nil {
+		return user.User{}, err
+	}
+
+	username, err := user.ParseUsername(input.Username)
 	if err != nil {
-		return zero, err
+		return user.User{}, err
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(parsePass), bcrypt.DefaultCost)
+	password, err := user.ParsePassword(input.Password)
 	if err != nil {
-		return zero, err
+		return user.User{}, err
 	}
 
-	username, err := domain.ParseUsername(input.Username)
+	hash, err := u.hasher.Hash(string(password))
 	if err != nil {
-		return zero, err
-	}
-	userID := uuid.New()
-
-	user := domain.User{
-		ID:             userID,
-		Username:       username,
-		HashedPassword: domain.HashedPassword(hash),
-		AvatarKey:      input.Avatar,
+		return user.User{}, fmt.Errorf("hashing password: %w", err)
 	}
 
-	if err := s.UserSaver.Save(ctx, user); err != nil {
-		return zero, err
+	newUser := user.NewUser(username, user.HashedPassword(hash))
+
+	if input.Avatar != nil {
+		key := fmt.Sprintf("avatars/%s", uuid.New())
+		if err := u.storage.Save(ctx, key, input.Avatar.Content); err != nil {
+			return user.User{}, fmt.Errorf("saving avatar: %w", err)
+		}
+		newUser.AvatarKey = &key
 	}
 
-	return user.ID, nil
+	created, err := u.repository.Create(ctx, newUser)
+	if err != nil {
+		return user.User{}, fmt.Errorf("saving user: %w", err)
+	}
+
+	return created, nil
 }

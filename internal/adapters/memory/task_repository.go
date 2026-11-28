@@ -3,128 +3,85 @@ package memory
 import (
 	"context"
 	"sync"
-	"time"
 
 	"uuid"
 
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/domain/task"
 )
 
 type TaskRepository struct {
 	mu    sync.RWMutex
-	tasks map[uuid.UUID]domain.Task
+	tasks map[uuid.UUID]task.Task
 }
 
 func NewTaskRepository() *TaskRepository {
-	return &TaskRepository{tasks: make(map[uuid.UUID]domain.Task)}
+	return &TaskRepository{tasks: make(map[uuid.UUID]task.Task)}
 }
 
-func (r *TaskRepository) Save(ctx context.Context, task domain.Task) error {
-	if err := ctx.Err(); err != nil {
+func (r *TaskRepository) Create(ctx context.Context, t task.Task) (task.Task, error) {
+	err := ctx.Err()
+	if err != nil {
+		return task.Task{}, err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.tasks[t.ID] = t
+	return t, nil
+}
+
+func (r *TaskRepository) Update(ctx context.Context, t task.Task) error {
+	err := ctx.Err()
+	if err != nil {
 		return err
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.tasks[task.ID] = task
+	_, ok := r.tasks[t.ID]
+	if !ok {
+		return task.ErrNotFound
+	}
+	r.tasks[t.ID] = t
 	return nil
 }
 
-func (r *TaskRepository) Update(ctx context.Context, task domain.Task) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	now := time.Now()
-	updatedTask := domain.Task{
-		ID:          task.ID,
-		Name:        task.Name,
-		Description: task.Description,
-		Status:      task.Status,
-		CreatedAt:   task.CreatedAt,
-		UpdatedAt:   &now,
-		UserID:      task.UserID,
-	}
-	r.tasks[task.ID] = updatedTask
-
-	return true, nil
-}
-
-func (r *TaskRepository) FindById(ctx context.Context, id uuid.UUID) (domain.Task, error) {
+func (r *TaskRepository) FindByID(ctx context.Context, id uuid.UUID) (task.Task, error) {
 	err := ctx.Err()
 	if err != nil {
-		return domain.Task{}, err
+		return task.Task{}, err
 	}
 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	for _, task := range r.tasks {
-		if task.ID == id {
-			return task, nil
+	t, ok := r.tasks[id]
+	if !ok {
+		return task.Task{}, task.ErrNotFound
+	}
+	return t, nil
+}
+
+func (r *TaskRepository) Search(ctx context.Context, filter task.SearchFilter) ([]task.Task, error) {
+	err := ctx.Err()
+	if err != nil {
+		return nil, err
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	tasks := []task.Task{}
+	for _, t := range r.tasks {
+		if filter.Name != nil && t.Name != *filter.Name {
+			continue
 		}
-	}
-	return domain.Task{}, domain.ErrTaskNotFound
-}
-
-func (r *TaskRepository) FindByName(ctx context.Context, name domain.Name) ([]domain.Task, error) {
-	zero := []domain.Task{}
-
-	err := ctx.Err()
-	if err != nil {
-		return zero, err
-	}
-
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tasks := []domain.Task{}
-	for _, task := range r.tasks {
-		if task.Name == name {
-			tasks = append(tasks, task)
+		if filter.Status != nil && t.Status != *filter.Status {
+			continue
 		}
-	}
-	return tasks, nil
-}
-
-func (r *TaskRepository) FindByStatus(ctx context.Context, status domain.TaskStatus) ([]domain.Task, error) {
-	zero := []domain.Task{}
-
-	err := ctx.Err()
-	if err != nil {
-		return zero, err
-	}
-
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tasks := []domain.Task{}
-	for _, task := range r.tasks {
-		if task.Status == status {
-			tasks = append(tasks, task)
-		}
-	}
-	return tasks, nil
-}
-
-func (r *TaskRepository) FindAll(ctx context.Context) ([]domain.Task, error) {
-	zero := []domain.Task{}
-
-	err := ctx.Err()
-	if err != nil {
-		return zero, err
-	}
-
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tasks := []domain.Task{}
-	for _, task := range r.tasks {
-		tasks = append(tasks, task)
+		tasks = append(tasks, t)
 	}
 	return tasks, nil
 }

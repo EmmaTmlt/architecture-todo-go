@@ -8,7 +8,7 @@ import (
 	"uuid"
 
 	"github.com/EmmaTmlt/architecture-todo-go/internal/adapters/memory"
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/domain/task"
 )
 
 func TestCreateTask(t *testing.T) {
@@ -21,27 +21,26 @@ func TestCreateTask(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name:    "should create a task successfully",
-			input:   CreateTaskInput{UserId: userID, Name: "Task 1", Description: "descriptionnnnnnn"},
-			wantErr: nil,
+			name:  "should create a task successfully",
+			input: CreateTaskInput{UserID: userID, Name: "Task 1", Description: "descriptionnnnnnn"},
 		},
 		{
 			name:    "should not create a task without a name",
-			input:   CreateTaskInput{UserId: userID, Name: "", Description: "descriptionnnnnnn"},
-			wantErr: domain.ErrInvalidName,
+			input:   CreateTaskInput{UserID: userID, Name: "", Description: "descriptionnnnnnn"},
+			wantErr: task.ErrInvalidName,
 		},
 		{
 			name:    "should not create a task without a description",
-			input:   CreateTaskInput{UserId: userID, Name: "Task 1", Description: ""},
-			wantErr: domain.ErrInvalidDescription,
+			input:   CreateTaskInput{UserID: userID, Name: "Task 1", Description: ""},
+			wantErr: task.ErrInvalidDescription,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := memory.NewTaskRepository()
-			service := &CreateService{TaskSaver: repo}
+			useCase := NewCreateTaskUseCase(repo)
 
-			id, err := service.CreateTask(ctx, tt.input)
+			created, err := useCase.CreateTask(ctx, tt.input)
 
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("CreateTask() error = %v, want %v", err, tt.wantErr)
@@ -49,12 +48,12 @@ func TestCreateTask(t *testing.T) {
 			if tt.wantErr != nil {
 				return
 			}
-			saved, err := repo.FindByName(ctx, domain.Name(tt.input.Name))
+			saved, err := repo.FindByID(ctx, created.ID)
 			if err != nil {
 				t.Fatalf("task was not saved: %v", err)
 			}
-			if len(saved) != 1 || saved[0].ID != id {
-				t.Errorf("saved tasks = %v, want exactly one with id %v", saved, id)
+			if saved.Name != task.Name(tt.input.Name) || saved.Status != task.StatusTodo {
+				t.Errorf("saved task = %+v, want name %q and status %q", saved, tt.input.Name, task.StatusTodo)
 			}
 		})
 	}

@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/EmmaTmlt/architecture-todo-go/internal/adapters/hasher"
 	"github.com/EmmaTmlt/architecture-todo-go/internal/adapters/memory"
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
-	"github.com/EmmaTmlt/architecture-todo-go/internal/usecase/task"
-	"github.com/EmmaTmlt/architecture-todo-go/internal/usecase/user"
+	taskusecase "github.com/EmmaTmlt/architecture-todo-go/internal/usecase/task"
+	userusecase "github.com/EmmaTmlt/architecture-todo-go/internal/usecase/user"
 )
 
 func main() {
@@ -16,23 +16,26 @@ func main() {
 
 	userRepo := memory.NewUserRepository()
 	taskRepo := memory.NewTaskRepository()
+	fileStorage := memory.NewFileStorage()
+	passwordHasher := hasher.NewBcrypt()
 
-	registerService := &user.RegisterService{UserSaver: userRepo}
-	identifyService := &user.IdentifyService{UserRepository: userRepo}
-	updateService := &task.UpdateService{TaskRepository: taskRepo}
-	createService := &task.CreateService{TaskSaver: taskRepo}
-	getTaskService := task.GetTaskService{TaskGetter: taskRepo}
+	registerUser := userusecase.NewRegisterUserUseCase(userRepo, passwordHasher, fileStorage)
+	identifyUser := userusecase.NewIdentifyUserUseCase(userRepo, passwordHasher)
+	createTask := taskusecase.NewCreateTaskUseCase(taskRepo)
+	updateTask := taskusecase.NewUpdateTaskUseCase(taskRepo)
+	searchTasks := taskusecase.NewSearchTasksUseCase(taskRepo)
 
-	id, err := registerService.RegisterUser(ctx, user.RegisterUserInput{
+	createdUser, err := registerUser.RegisterUser(ctx, userusecase.RegisterUserInput{
 		Username: "emma",
 		Password: "motdepasse-super-secret",
+		Avatar:   &userusecase.Avatar{Content: []byte("fake image")},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("utilisateur créé :", id)
+	fmt.Println("utilisateur créé :", createdUser.ID)
 
-	ok, err := identifyService.IdentifyUser(ctx, user.IdentifyUserInput{
+	ok, err := identifyUser.IdentifyUser(ctx, userusecase.IdentifyUserInput{
 		Username: "emma",
 		Password: "motdepasse-super-secret",
 	})
@@ -41,48 +44,42 @@ func main() {
 	}
 	fmt.Println("utilisateur sign up :", ok)
 
-	idTask, err := createService.CreateTask(ctx, task.CreateTaskInput{
+	task1, err := createTask.CreateTask(ctx, taskusecase.CreateTaskInput{
 		Name:        "Task 1",
 		Description: "ejanzekrjbazkerj",
-		UserId:      id,
+		UserID:      createdUser.ID,
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("task créé :", idTask)
+	fmt.Println("task créée :", task1.ID)
 
-	idTask2, err := createService.CreateTask(ctx, task.CreateTaskInput{
+	task2, err := createTask.CreateTask(ctx, taskusecase.CreateTaskInput{
 		Name:        "Task 2",
 		Description: "kazejrzkjeqn",
-		UserId:      id,
+		UserID:      createdUser.ID,
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("task créé :", idTask2)
+	fmt.Println("task créée :", task2.ID)
 
-	name := "Task 1"
-	description := "ejanzekrjbazkerj"
-	status := domain.TaskStatusInProgress
-	ok, err = updateService.UpdateTask(ctx, task.UpdateTaskInput{
-		ID:          idTask,
-		Name:        &name,
-		Description: &description,
-		Status:      &status,
+	updated, err := updateTask.UpdateTask(ctx, taskusecase.UpdateTaskInput{
+		ID:          task1.ID,
+		Name:        new("Task 1"),
+		Description: new("ejanzekrjbazkerj"),
+		Status:      new("in_progress"),
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("task mise à jour :", ok)
+	fmt.Println("task mise à jour :", updated)
 
-	tasks, err := getTaskService.GetTask(ctx, task.GetTaskInput{
-		Name:   nil,
-		Status: nil,
-	})
+	tasks, err := searchTasks.SearchTasks(ctx, taskusecase.SearchTasksInput{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, task := range tasks {
-		fmt.Println(task)
+	for _, t := range tasks {
+		fmt.Println(t)
 	}
 }

@@ -2,17 +2,23 @@ package user
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/domain/user"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/ports"
 )
 
-type UserRepository interface {
-	FindByUsername(ctx context.Context, username domain.Username) (domain.User, error)
+type identifyUserRepository interface {
+	FindByUsername(ctx context.Context, username string) (user.User, error)
 }
 
-type IdentifyService struct {
-	UserRepository UserRepository
+type IdentifyUserUseCase struct {
+	repository identifyUserRepository
+	hasher     ports.PasswordHasher
+}
+
+func NewIdentifyUserUseCase(repository identifyUserRepository, hasher ports.PasswordHasher) *IdentifyUserUseCase {
+	return &IdentifyUserUseCase{repository: repository, hasher: hasher}
 }
 
 type IdentifyUserInput struct {
@@ -20,25 +26,14 @@ type IdentifyUserInput struct {
 	Password string
 }
 
-func (s *IdentifyService) IdentifyUser(ctx context.Context, input IdentifyUserInput) (bool, error) {
-	username, err := domain.ParseUsername(input.Username)
+func (u *IdentifyUserUseCase) IdentifyUser(ctx context.Context, input IdentifyUserInput) (bool, error) {
+	found, err := u.repository.FindByUsername(ctx, input.Username)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("finding user: %w", err)
 	}
 
-	password, err := domain.ParsePassword(input.Password)
-	if err != nil {
-		return false, err
-	}
-
-	user, err := s.UserRepository.FindByUsername(ctx, username)
-	if err != nil {
-		return false, err
-	}
-
-	err = bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(password))
-	if err != nil {
-		return false, err
+	if err := u.hasher.Compare(string(found.HashedPassword), input.Password); err != nil {
+		return false, fmt.Errorf("comparing password: %w", err)
 	}
 
 	return true, nil

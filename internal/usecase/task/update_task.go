@@ -2,63 +2,60 @@ package task
 
 import (
 	"context"
+	"fmt"
+	"time"
+
 	"uuid"
 
-	"github.com/EmmaTmlt/architecture-todo-go/internal/domain"
+	"github.com/EmmaTmlt/architecture-todo-go/internal/domain/task"
 )
 
-type TaskRepository interface {
-	FindById(ctx context.Context, id uuid.UUID) (domain.Task, error)
-	Update(ctx context.Context, task domain.Task) (bool, error)
+type updateTaskRepository interface {
+	FindByID(ctx context.Context, id uuid.UUID) (task.Task, error)
+	Update(ctx context.Context, task task.Task) error
 }
 
-type UpdateService struct {
-	TaskRepository TaskRepository
+type UpdateTaskUseCase struct {
+	repository updateTaskRepository
+}
+
+func NewUpdateTaskUseCase(repository updateTaskRepository) *UpdateTaskUseCase {
+	return &UpdateTaskUseCase{repository: repository}
 }
 
 type UpdateTaskInput struct {
 	ID          uuid.UUID
 	Name        *string
 	Description *string
-	Status      *domain.TaskStatus
+	Status      *string
 }
 
-func (s *UpdateService) UpdateTask(ctx context.Context, input UpdateTaskInput) (bool, error) {
-	task, err := s.TaskRepository.FindById(ctx, input.ID)
+func (u *UpdateTaskUseCase) UpdateTask(ctx context.Context, input UpdateTaskInput) (task.Task, error) {
+	existing, err := u.repository.FindByID(ctx, input.ID)
 	if err != nil {
-		return false, err
+		return task.Task{}, fmt.Errorf("finding task: %w", err)
 	}
 
-	status := task.Status
-	if input.Status != nil {
-		err = input.Status.Validate()
-		if err != nil {
-			return false, err
-		}
-		status = *input.Status
-	}
-
-	name := task.Name
 	if input.Name != nil {
-		name, err = domain.ParseName(input.Name)
+		existing.Name, err = task.ParseName(*input.Name)
 		if err != nil {
-			return false, err
+			return task.Task{}, err
 		}
 	}
-
-	description := task.Description
 	if input.Description != nil {
-		description = *input.Description
+		existing.Description = *input.Description
+	}
+	if input.Status != nil {
+		existing.Status, err = task.ParseStatus(*input.Status)
+		if err != nil {
+			return task.Task{}, err
+		}
+	}
+	existing.UpdatedAt = time.Now()
+
+	if err := u.repository.Update(ctx, existing); err != nil {
+		return task.Task{}, fmt.Errorf("updating task: %w", err)
 	}
 
-	ok, err := s.TaskRepository.Update(ctx, domain.Task{
-		ID:          task.ID,
-		Name:        name,
-		Status:      status,
-		Description: description,
-		CreatedAt:   task.CreatedAt,
-		UpdatedAt:   task.UpdatedAt,
-		UserID:      task.UserID,
-	})
-	return ok, err
+	return existing, nil
 }
