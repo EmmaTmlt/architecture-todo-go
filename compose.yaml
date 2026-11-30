@@ -1,0 +1,29 @@
+services:
+  api:
+    build: .                      # construit l'image avec TON Dockerfile
+
+# EXEMPLE AVEC UNE DB
+#    ports:
+#      - "8080:8080"               # port du Mac : port du conteneur
+#    environment:
+#      DATABASE_URL: ${DATABASE_URL}
+#    depends_on:
+#      db:
+#        condition: service_healthy   # attend que la base soit vraiment prête
+#    restart: unless-stopped
+#
+#  db:
+#    image: postgres:17            # image officielle, rien à écrire
+#    environment:
+#      POSTGRES_USER: todo
+#      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+#      POSTGRES_DB: todo
+#    volumes:
+#      - db-data:/var/lib/postgresql/data
+#    healthcheck:
+#      test: ["CMD-SHELL", "pg_isready -U todo"]
+#      interval: 2s
+#      retries: 10
+#
+#volumes:
+#  db-data:
